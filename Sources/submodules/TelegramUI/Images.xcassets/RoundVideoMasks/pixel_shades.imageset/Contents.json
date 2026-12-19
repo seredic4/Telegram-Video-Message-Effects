@@ -1,0 +1,12 @@
+{
+  "images" : [
+    {
+      "filename" : "pixel_shades.png",
+      "idiom" : "universal"
+    }
+  ],
+  "info" : {
+    "author" : "xcode",
+    "version" : 1
+  }
+}
