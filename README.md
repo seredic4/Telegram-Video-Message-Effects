@@ -6,6 +6,30 @@ Try on a face effect before recording a video message in Telegram for iOS. Chang
 
 [Watch the demo](Media/demo.mp4) · 45 seconds · 1440 × 1440 · 60 fps
 
+## Mask collection
+
+Eight original mask designs from the app. Select any image to open the transparent PNG.
+
+| TON Rush | Star King | Hyperdrive | Venezia |
+| :---: | :---: | :---: | :---: |
+| [<img src="Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/ton_rush.imageset/ton_rush.png" width="160" alt="TON Rush">](Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/ton_rush.imageset/ton_rush.png) | [<img src="Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/gold_crown.imageset/gold_crown.png" width="160" alt="Star King">](Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/gold_crown.imageset/gold_crown.png) | [<img src="Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/chrome.imageset/chrome.png" width="160" alt="Hyperdrive">](Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/chrome.imageset/chrome.png) | [<img src="Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/venice.imageset/venice.png" width="160" alt="Venezia">](Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/venice.imageset/venice.png) |
+
+| Santa Hat | Reindeer | Cat Ears | Pixel Shades |
+| :---: | :---: | :---: | :---: |
+| [<img src="Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/santa_hat.imageset/santa_hat.png" width="160" alt="Santa Hat">](Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/santa_hat.imageset/santa_hat.png) | [<img src="Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/reindeer_antlers.imageset/reindeer_antlers.png" width="160" alt="Reindeer">](Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/reindeer_antlers.imageset/reindeer_antlers.png) | [<img src="Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/cat_ears.imageset/cat_ears.png" width="160" alt="Cat Ears">](Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/cat_ears.imageset/cat_ears.png) | [<img src="Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/pixel_shades.imageset/pixel_shades.png" width="160" alt="Pixel Shades">](Sources/submodules/TelegramUI/Images.xcassets/RoundVideoMasks/pixel_shades.imageset/pixel_shades.png) |
+
+Explore [all 19 effects](Sources/submodules/Camera/CameraNeo/Sources/RoundVideoMaskCatalog.swift), including effects drawn in code.
+
+### Let's build the first collections
+
+I’m available to design and implement launch collections for Telegram video messages, from artwork and face tracking to live animation. Contact me on Telegram at [@AlexSeredic4](https://t.me/AlexSeredic4).
+
+- **TON community** — expand TON Rush with concepts inspired by [Toncoin](https://ton.org/), Notcoin and DOGS. Imagine a shower of coins when you blink or puppy ears that perk up when you smile.
+- **Christmas and New Year** — pair Santa Hat and Reindeer with frosted glasses and midnight fireworks.
+- **Valentine’s Day** — heart-shaped frames with a burst of petals when you blow a kiss.
+
+These are independent proposals. No partnership or endorsement is implied.
+
 ## Try it
 
 1. Open a chat and tap the microphone to switch to video. Tap the mask next to the camera to open the preview. Holding the camera still starts recording immediately.
