@@ -2,9 +2,9 @@
 
 Try on a face effect before recording a video message in Telegram for iOS. Change it mid-recording, or hold a favorite and choose **Set as Default** to start the next message with it.
 
-[![Camera preview, effects catalog and Set as Default in Telegram for iOS](Media/preview.jpg)](Media/demo.mp4)
+https://github.com/user-attachments/assets/2a458ad7-d0b2-4c83-a8d1-9d6775a9043c
 
-[Watch the demo](Media/demo.mp4) · 45 seconds · 1440 × 1440 · 60 fps
+[Watch the original in full quality](https://raw.githubusercontent.com/seredic4/Telegram-Video-Message-Effects/main/Media/demo.mp4) · 45 seconds · 1440 × 1440 · 60 fps · [Screenshots](Media/preview.jpg)
 
 ## Mask collection
 
