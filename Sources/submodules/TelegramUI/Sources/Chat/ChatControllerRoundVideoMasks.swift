@@ -78,7 +78,7 @@ extension ChatControllerImpl {
         guard self.videoRecorderValue == nil, self.audioRecorderValue == nil else {
             return
         }
-        RoundVideoMaskStore.shared.tryOn(mask)
+        RoundVideoMaskStore.account(self.context.account.peerId.toInt64()).tryOn(mask)
         self.openRoundVideoCamera(opensCatalog: false)
     }
 
@@ -132,9 +132,7 @@ extension ChatControllerImpl {
 
     /// The gift message lives on this device only: nothing goes to the server or to the recipient.
     private func addRoundVideoMaskGift(_ mask: RoundVideoMask, peer: EnginePeer, completion: @escaping () -> Void) {
-        if peer.id == self.context.account.peerId {
-            RoundVideoMaskStore.shared.acquire(mask)
-        }
+        RoundVideoMaskStore.account(peer.id.toInt64()).acquire(mask, giftFrom: self.context.account.peerId.toInt64())
         let _ = (self.context.engine.messages.insertLocalActionMessage(peerId: peer.id, action: .giftCode(slug: RoundVideoMaskStore.slug(for: mask), fromGiveaway: false, isUnclaimed: false, boostPeerId: nil, months: 0, currency: nil, amount: nil, cryptoCurrency: nil, cryptoAmount: nil, text: nil, entities: nil))
         |> deliverOnMainQueue).startStandalone(completed: completion)
     }

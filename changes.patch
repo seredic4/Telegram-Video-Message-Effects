@@ -4204,10 +4204,10 @@ index 0000000000000000000000000000000000000000..19404646bb4732ff9711dcd072346e58
 +}
 diff --git a/submodules/TelegramUI/Components/RoundVideoMaskScreen/Sources/RoundVideoMaskScreen.swift b/submodules/TelegramUI/Components/RoundVideoMaskScreen/Sources/RoundVideoMaskScreen.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..7a2a603e193b457382107266b533ea4c9b192b1f
+index 0000000000000000000000000000000000000000..b770eea746577fc04a5188a1541310e6ed104053
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/RoundVideoMaskScreen/Sources/RoundVideoMaskScreen.swift
-@@ -0,0 +1,515 @@
+@@ -0,0 +1,516 @@
 +import Foundation
 +import UIKit
 +import ConfettiEffect
@@ -4370,14 +4370,14 @@ index 0000000000000000000000000000000000000000..7a2a603e193b457382107266b533ea4c
 +        private(set) var isBuying = false
 +
 +        /// Stands for the payment: no stars are spent.
-+        func buy(_ mask: RoundVideoMask, completion: @escaping () -> Void) {
++        func buy(_ mask: RoundVideoMask, store: RoundVideoMaskStore, completion: @escaping () -> Void) {
 +            guard !self.isBuying else {
 +                return
 +            }
 +            self.isBuying = true
 +            self.updated(transition: .immediate)
 +            Queue.mainQueue().after(0.8) {
-+                RoundVideoMaskStore.shared.acquire(mask)
++                store.acquire(mask)
 +                completion()
 +            }
 +        }
@@ -4405,7 +4405,8 @@ index 0000000000000000000000000000000000000000..7a2a603e193b457382107266b533ea4c
 +            let theme = environment.theme
 +            let strings = RoundVideoMaskStrings(environment.strings)
 +            let mask = component.mask
-+            let isOwned = RoundVideoMaskStore.shared.isOwned(mask)
++            let store = RoundVideoMaskStore.account(component.context.account.peerId.toInt64())
++            let isOwned = store.isOwned(mask)
 +            let width = context.availableSize.width
 +            let sideInset: CGFloat = 16.0
 +
@@ -4582,7 +4583,7 @@ index 0000000000000000000000000000000000000000..7a2a603e193b457382107266b533ea4c
 +                            component.dismiss(component.mode == .send ? .bought : nil)
 +                        } else {
 +                            let controller = environment.controller
-+                            state?.buy(mask, completion: {
++                            state?.buy(mask, store: store, completion: {
 +                                if !UIAccessibility.isReduceMotionEnabled, let window = controller()?.view.window {
 +                                    window.addSubview(ConfettiView(frame: window.bounds))
 +                                }
@@ -4749,10 +4750,10 @@ index 0000000000000000000000000000000000000000..9c4260be639d66a6724e72471648780d
 +)
 diff --git a/submodules/TelegramUI/Components/RoundVideoMaskStore/Sources/RoundVideoMaskStore.swift b/submodules/TelegramUI/Components/RoundVideoMaskStore/Sources/RoundVideoMaskStore.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..7437ec977e51a31b63f1d9dc1824364afde823c0
+index 0000000000000000000000000000000000000000..89d8bcfeb66fd83c910e3cc5e8982780cff8fce7
 --- /dev/null
 +++ b/submodules/TelegramUI/Components/RoundVideoMaskStore/Sources/RoundVideoMaskStore.swift
-@@ -0,0 +1,188 @@
+@@ -0,0 +1,216 @@
 +import Foundation
 +import CameraNeo
 +
@@ -4763,7 +4764,20 @@ index 0000000000000000000000000000000000000000..7437ec977e51a31b63f1d9dc1824364a
 +
 +    private static let selectedKey = "roundVideoSelectedMask"
 +    private static let defaultKey = "roundVideoDefaultMask"
-+    private static let ownedKey = "roundVideoOwnedMasks"
++    private static let accountsLock = NSLock()
++    private static var stores: [Int64: RoundVideoMaskStore] = [:]
++
++    public static func account(_ id: Int64) -> RoundVideoMaskStore {
++        accountsLock.lock()
++        defer { accountsLock.unlock() }
++        if let existing = stores[id] { return existing }
++        let store = RoundVideoMaskStore(prefix: "roundEffects.\(id).")
++        stores[id] = store
++        return store
++    }
++
++    private let prefix: String
++    private var receiptsKey: String { self.prefix + "receipts" }
 +    private static let messagesKey = "roundVideoMaskMessages"
 +    private static let fileNamePrefix = "round_video_mask_"
 +    private static let giftSlugPrefix = "round_video_mask:"
@@ -4772,7 +4786,8 @@ index 0000000000000000000000000000000000000000..7437ec977e51a31b63f1d9dc1824364a
 +    private let lock = NSLock()
 +    private var messageMasks: [String: String]
 +
-+    private init() {
++    private init(prefix: String = "") {
++        self.prefix = prefix
 +        self.messageMasks = (self.defaults.dictionary(forKey: Self.messagesKey) as? [String: String]) ?? [:]
 +    }
 +
@@ -4781,10 +4796,10 @@ index 0000000000000000000000000000000000000000..7437ec977e51a31b63f1d9dc1824364a
 +    /// The mask that the camera always opens with, whatever was worn last. Nil: it opens with the last one.
 +    public var defaultMask: RoundVideoMask? {
 +        get {
-+            return self.defaults.string(forKey: Self.defaultKey).flatMap(RoundVideoMask.init(rawValue:))
++            return self.defaults.string(forKey: self.prefix + Self.defaultKey).flatMap(RoundVideoMask.init(rawValue:))
 +        }
 +        set {
-+            self.defaults.set(newValue?.rawValue, forKey: Self.defaultKey)
++            self.defaults.set(newValue?.rawValue, forKey: self.prefix + Self.defaultKey)
 +        }
 +    }
 +
@@ -4803,23 +4818,37 @@ index 0000000000000000000000000000000000000000..7437ec977e51a31b63f1d9dc1824364a
 +    /// The mask worn last.
 +    public var selectedMask: RoundVideoMask? {
 +        get {
-+            return self.defaults.string(forKey: Self.selectedKey).flatMap(RoundVideoMask.init(rawValue:))
++            return self.defaults.string(forKey: self.prefix + Self.selectedKey).flatMap(RoundVideoMask.init(rawValue:))
 +        }
 +        set {
-+            self.defaults.set(newValue?.rawValue, forKey: Self.selectedKey)
++            self.defaults.set(newValue?.rawValue, forKey: self.prefix + Self.selectedKey)
 +        }
 +    }
 +
 +    /// Free masks are everyone's.
 +    public func isOwned(_ mask: RoundVideoMask) -> Bool {
-+        return !mask.isCollectible || (self.defaults.stringArray(forKey: Self.ownedKey) ?? []).contains(mask.rawValue)
++        return !mask.isCollectible || self.receipt(for: mask) != nil
 +    }
 +
-+    public func acquire(_ mask: RoundVideoMask) {
-+        guard !self.isOwned(mask) else {
-+            return
-+        }
-+        self.defaults.set((self.defaults.stringArray(forKey: Self.ownedKey) ?? []) + [mask.rawValue], forKey: Self.ownedKey)
++    public func receipt(for mask: RoundVideoMask) -> [String: String]? {
++        self.lock.lock()
++        defer { self.lock.unlock() }
++        return self.defaults.dictionary(forKey: self.receiptsKey)?[mask.rawValue] as? [String: String]
++    }
++
++    /// Local prototype only. A gift credits the target profile, never the sender.
++    @discardableResult
++    public func acquire(_ mask: RoundVideoMask, giftFrom sender: Int64? = nil) -> Bool {
++        guard mask.isCollectible else { return false }
++        self.lock.lock()
++        defer { self.lock.unlock() }
++        var records = self.defaults.dictionary(forKey: self.receiptsKey) ?? [:]
++        guard records[mask.rawValue] == nil else { return false }
++        var record = ["kind": sender == nil ? "purchase" : "gift", "price": String(mask.price)]
++        if let sender { record["from"] = String(sender) }
++        records[mask.rawValue] = record
++        self.defaults.set(records, forKey: self.receiptsKey)
++        return true
 +    }
 +
 +    // MARK: - Messages
@@ -5919,7 +5948,7 @@ index 0000000000000000000000000000000000000000..788bf682ba55a2a0695c67cd475d0cc3
 +    return text
 +}
 diff --git a/submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift b/submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift
-index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59f6c85c00 100644
+index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..90c9b1690d19f634978e2aa6fa110e337bb07f6f 100644
 --- a/submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift
 +++ b/submodules/TelegramUI/Components/VideoMessageCameraScreen/Sources/VideoMessageCameraScreen.swift
 @@ -13,6 +13,8 @@ import PresentationDataUtils
@@ -6055,8 +6084,8 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
 +            let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
 +            let strings = RoundVideoMaskStrings(presentationData.strings)
 +            let item: ContextMenuActionItem
-+            if RoundVideoMaskStore.shared.isOwned(mask) {
-+                let isDefault = RoundVideoMaskStore.shared.defaultMask == mask
++            if RoundVideoMaskStore.account(self.context.account.peerId.toInt64()).isOwned(mask) {
++                let isDefault = RoundVideoMaskStore.account(self.context.account.peerId.toInt64()).defaultMask == mask
 +                item = ContextMenuActionItem(text: isDefault ? strings.removeDefault : strings.makeDefault, textLayout: .singleLine, textFont: .small, icon: { theme in
 +                    return generateTintedImage(image: UIImage(bundleImageName: isDefault ? "Chat/Context Menu/Unpin" : "Chat/Context Menu/Pin"), color: theme.contextMenu.primaryColor)
 +                }, action: { [weak self] _, f in
@@ -6064,7 +6093,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
 +                    guard let self, let node = self.getController()?.node else {
 +                        return
 +                    }
-+                    RoundVideoMaskStore.shared.defaultMask = isDefault ? nil : mask
++                    RoundVideoMaskStore.account(self.context.account.peerId.toInt64()).defaultMask = isDefault ? nil : mask
 +                    if !isDefault {
 +                        node.selectMask(mask)
 +                    }
@@ -6093,7 +6122,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
 +            guard let node = self.getController()?.node else {
 +                return
 +            }
-+            if let mask = node.selectedMask, !RoundVideoMaskStore.shared.isOwned(mask) {
++            if let mask = node.selectedMask, !RoundVideoMaskStore.account(self.context.account.peerId.toInt64()).isOwned(mask) {
 +                self.buyMask(mask, completion: { [weak self] in
 +                    self?.getController()?.node.setCatalogExpanded(false)
 +                })
@@ -6725,7 +6754,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
 +        private let ghostView = UIImageView()
 +        private let ghostDisposable = MetaDisposable()
 +
-+        fileprivate private(set) var selectedMask: RoundVideoMask? = RoundVideoMaskStore.shared.takeOpeningMask()
++        fileprivate private(set) var selectedMask: RoundVideoMask?
 +        /// The masks the recorded segments wear, in the order they were put on.
 +        fileprivate private(set) var recordedMasks: [RoundVideoMask] = []
 +        private weak var maskOverlayView: UIView?
@@ -6739,7 +6768,15 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
          private var cameraStateDisposable: Disposable?
                  
          private let idleTimerExtensionDisposable = MetaDisposable()
-@@ -1152,6 +1567,9 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1077,6 +1492,7 @@ public class VideoMessageCameraScreen: ViewController {
+         init(controller: VideoMessageCameraScreen) {
+             self.controller = controller
+             self.context = controller.context
++            self.selectedMask = RoundVideoMaskStore.account(controller.context.account.peerId.toInt64()).takeOpeningMask()
+             
+             let experimentalSettings = self.context.sharedContext.immediateExperimentalUISettings
+             let useModernVideoMessagePipeline = experimentalSettings.useModernVideoMessagePipeline ?? (self.context.getAppConfigValue("ios_killswitch_disable_neo_round_camera_v2") == nil)
+@@ -1152,6 +1568,9 @@ public class VideoMessageCameraScreen: ViewController {
              
              self.backgroundColor = .clear
              
@@ -6749,7 +6786,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
              self.view.addSubview(self.containerView)
              
              self.containerView.addSubview(self.previewContainerView)
-@@ -1160,6 +1578,10 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1160,6 +1579,10 @@ public class VideoMessageCameraScreen: ViewController {
              if isDualCameraEnabled {
                  self.previewContainerContentView.addSubview(self.additionalPreviewView)
              }
@@ -6760,7 +6797,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
              self.previewContainerContentView.addSubview(self.progressView)
              self.previewContainerContentView.addSubview(self.previewBlurView)
              self.previewContainerContentView.addSubview(self.loadingView)
-@@ -1188,6 +1610,7 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1188,6 +1611,7 @@ public class VideoMessageCameraScreen: ViewController {
          
          deinit {
              self.cameraStateDisposable?.dispose()
@@ -6768,7 +6805,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
              self.idleTimerExtensionDisposable.dispose()
              self.backgroundView.removeFromSuperview()
          }
-@@ -1209,6 +1632,9 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1209,6 +1633,9 @@ public class VideoMessageCameraScreen: ViewController {
          }
          
          func setupLiveUpload(filePath: String) {
@@ -6778,7 +6815,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
              guard let controller = self.controller, controller.allowLiveUpload, self.liveUploadInterface == nil else {
                  return
              }
-@@ -1217,6 +1643,7 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1217,6 +1644,7 @@ public class VideoMessageCameraScreen: ViewController {
                  liveUploadInterface.setup(withFileURL: URL(fileURLWithPath: filePath))
              })
              self.liveUploadInterface = liveUploadInterface
@@ -6786,7 +6823,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
          }
          
          override func didLoad() {
-@@ -1227,6 +1654,50 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1227,6 +1655,50 @@ public class VideoMessageCameraScreen: ViewController {
              
              let pinchGestureRecognizer = UIPinchGestureRecognizer(target: self, action: #selector(self.handlePinch(_:)))
              self.view.addGestureRecognizer(pinchGestureRecognizer)
@@ -6837,7 +6874,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
          }
                  
          fileprivate func setupCamera() {
-@@ -1270,8 +1741,20 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1270,8 +1742,20 @@ public class VideoMessageCameraScreen: ViewController {
              
              self.camera = camera
              
@@ -6860,7 +6897,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
              }
          }
          
-@@ -1319,6 +1802,7 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1319,6 +1803,7 @@ public class VideoMessageCameraScreen: ViewController {
                  self.previewContainerView.center = targetPosition
              }, completion: { [weak self] _ in
                  self?.animatingIn = false
@@ -6868,7 +6905,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
              })
              
              if let view = self.componentHost.view {
-@@ -1412,6 +1896,109 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1412,6 +1897,109 @@ public class VideoMessageCameraScreen: ViewController {
              }
          }
          
@@ -6881,7 +6918,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
 +            if self.camera == nil {
 +                // Chosen while the camera starts: it puts the effect on once it is there.
 +                self.selectedMask = mask
-+                RoundVideoMaskStore.shared.selectedMask = mask
++                RoundVideoMaskStore.account(self.context.account.peerId.toInt64()).selectedMask = mask
 +                self.requestUpdateLayout(transition: .easeInOut(duration: 0.2))
 +                return
 +            }
@@ -6892,7 +6929,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
 +                return
 +            }
 +            self.selectedMask = mask
-+            RoundVideoMaskStore.shared.selectedMask = mask
++            RoundVideoMaskStore.account(self.context.account.peerId.toInt64()).selectedMask = mask
 +            maskingCamera.setMask(mask)
 +            self.showLiveCameraOnPause()
 +            if case .none = self.cameraState.recording {
@@ -6978,7 +7015,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
          fileprivate var results: [VideoMessageCameraScreen.CaptureResult] = []
          fileprivate var resultsPipe = ValuePipe<VideoMessageCameraScreen.CaptureResult>()
          
-@@ -1430,11 +2017,16 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1430,11 +2018,16 @@ public class VideoMessageCameraScreen: ViewController {
              
              let _ = ApplicationSpecificNotice.incrementVideoMessagesPauseSuggestion(accountManager: self.context.sharedContext.accountManager, count: 3).startStandalone()
              
@@ -6997,7 +7034,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
              self.transitioningToPreview = false
              
              if !controller.isSendingImmediately {
-@@ -1458,7 +2050,11 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1458,7 +2051,11 @@ public class VideoMessageCameraScreen: ViewController {
                  return
              }
              
@@ -7010,7 +7047,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
              if !controller.isSendingImmediately {
                  let composition = composition(with: self.results)
                  controller.updatePreviewState({ _ in
-@@ -1496,6 +2092,14 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1496,6 +2093,14 @@ public class VideoMessageCameraScreen: ViewController {
          }
          
          override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -7025,7 +7062,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
              let result = super.hitTest(point, with: event)
              
              // The preview is claimed by its *bounding square*, while only the inscribed circle is
-@@ -1518,6 +2122,20 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1518,6 +2123,20 @@ public class VideoMessageCameraScreen: ViewController {
                  }
              }
              
@@ -7046,7 +7083,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
              if passesToInputPanel, let layout = self.validLayout {
                  if layout.metrics.isTablet {
                      if point.x < layout.size.width * 0.33 {
-@@ -1649,6 +2267,7 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1649,6 +2268,7 @@ public class VideoMessageCameraScreen: ViewController {
              guard let controller = self.controller else {
                  return
              }
@@ -7054,7 +7091,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
              self.resultPreviewView?.updateTrimRange(start: start, end: end, updatedEnd: updatedEnd, apply: apply)
              controller.updatePreviewState({ state in
                  if let state {
-@@ -1749,8 +2368,66 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1749,8 +2369,66 @@ public class VideoMessageCameraScreen: ViewController {
                  // iPhone Duo: the folded screen is too short for the phone placement above a keyboard.
                  previewFrame = videoMessageCameraPhonePreviewFrame(size: layout.size, safeInsets: layout.safeInsets, statusBarHeight: layout.statusBarHeight, inputHeight: layout.inputHeight ?? 0.0, panelTop: backgroundFrame.maxY, fitsAbovePanel: videoMessageCameraPreviewFitsAbovePanel(deviceMetrics: layout.deviceMetrics, reservedCorners: layout.reservedCorners))
              }
@@ -7122,7 +7159,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
                  transition.setFrame(view: self.previewContainerContentView, frame: CGRect(origin: CGPoint(), size: previewFrame.size))
              }
              transition.setCornerRadius(layer: self.previewContainerContentView.layer, cornerRadius: previewFrame.width / 2.0)
-@@ -1779,7 +2456,17 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1779,7 +2457,17 @@ public class VideoMessageCameraScreen: ViewController {
              }
              
              self.progressView.frame = previewBounds
@@ -7140,7 +7177,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
              
              transition.setAlpha(view: self.additionalPreviewView, alpha: self.cameraState.position == .front ? 1.0 : 0.0)
              
-@@ -1800,11 +2487,27 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1800,11 +2488,27 @@ public class VideoMessageCameraScreen: ViewController {
                          context: self.context,
                          cameraState: self.cameraState,
                          containerSize: backgroundFrame.size,
@@ -7157,8 +7194,8 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
 +                        isReady: controller.isReady,
 +                        maskSelection: hasMasks ? RoundVideoMaskSelection(
 +                            mask: self.selectedMask,
-+                            ownedMasks: Set(RoundVideoMask.allCases.filter { RoundVideoMaskStore.shared.isOwned($0) }),
-+                            defaultMask: RoundVideoMaskStore.shared.defaultMask,
++                            ownedMasks: Set(RoundVideoMask.allCases.filter { RoundVideoMaskStore.account(self.context.account.peerId.toInt64()).isOwned($0) }),
++                            defaultMask: RoundVideoMaskStore.account(self.context.account.peerId.toInt64()).defaultMask,
 +                            catalogFrame: catalogFrame,
 +                            catalogBottomInset: catalogBottomInset,
 +                            catalogCornerRadius: catalogCornerRadius,
@@ -7169,7 +7206,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
                          isMuted: self.previewState?.isMuted ?? true,
                          totalDuration: self.previewState?.composition.duration.seconds ?? 0.0,
                          getController: { [weak self] in
-@@ -1837,7 +2540,7 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1837,7 +2541,7 @@ public class VideoMessageCameraScreen: ViewController {
                  transition.setFrame(view: componentView, frame: componentFrame)
              }
              
@@ -7178,7 +7215,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
                  if previewState.composition !== self.resultPreviewView?.composition {
                      self.resultPreviewView?.removeFromSuperview()
                      self.resultPreviewView = nil
-@@ -1935,6 +2638,35 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -1935,6 +2639,35 @@ public class VideoMessageCameraScreen: ViewController {
      public var onResume: () -> Void = {
      }
      
@@ -7214,7 +7251,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
      public var backgroundView: UIVisualEffectView {
          return self.node.backgroundView
      }
-@@ -2041,8 +2773,12 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -2041,8 +2774,12 @@ public class VideoMessageCameraScreen: ViewController {
          viewOnceAvailable: Bool,
          inputPanelFrame: (CGRect, Bool),
          chatNode: ASDisplayNode?,
@@ -7227,7 +7264,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
          self.context = context
          self.updatedPresentationData = updatedPresentationData
          self.allowLiveUpload = allowLiveUpload
-@@ -2116,6 +2852,7 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -2116,6 +2853,7 @@ public class VideoMessageCameraScreen: ViewController {
          }
          
          self.didSend = true
@@ -7235,7 +7272,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
          
          let _ = (self.currentResults
          |> take(1)
-@@ -2287,7 +3024,7 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -2287,7 +3025,7 @@ public class VideoMessageCameraScreen: ViewController {
                      context.engine.resources.storeCachedRepresentation(resource: EngineMediaResource(resource), representation: CachedVideoFirstFrameRepresentation(), data: data)
                  }
  
@@ -7244,7 +7281,7 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
                  
                  var attributes: [EngineMessage.Attribute] = []
                  if self.cameraState.isViewOnceEnabled {
-@@ -2357,6 +3094,15 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -2357,6 +3095,15 @@ public class VideoMessageCameraScreen: ViewController {
          self.node.maybePresentTooltips()
      }
      
@@ -7254,13 +7291,13 @@ index e18edc041b7acdceb22d28f5f2ed06a8ce271b3c..dd754c330da830f6ee0b43f379ebcb59
 +        guard !self.didSend, self.cameraState.duration >= 1.0 else {
 +            return nil
 +        }
-+        return self.node.recordedMasks.last(where: { !RoundVideoMaskStore.shared.isOwned($0) })
++        return self.node.recordedMasks.last(where: { !RoundVideoMaskStore.account(self.context.account.peerId.toInt64()).isOwned($0) })
 +    }
 +
      public func discardVideo() {
          self.node.cancelRecording.invoke(Void())
          
-@@ -2448,27 +3194,34 @@ public class VideoMessageCameraScreen: ViewController {
+@@ -2448,27 +3195,34 @@ public class VideoMessageCameraScreen: ViewController {
      }
  }
  
@@ -38877,10 +38914,10 @@ index 0b210465ca2d283b759a45ce7ac0ed60eefc30d5..5c972a0cc97c01cc55df7d304a840725
      }
 diff --git a/submodules/TelegramUI/Sources/Chat/ChatControllerRoundVideoMasks.swift b/submodules/TelegramUI/Sources/Chat/ChatControllerRoundVideoMasks.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..1d083e07ec50300f6fc4a7d6017fb552f9f8bc57
+index 0000000000000000000000000000000000000000..646464d05a13d5a543b9f1be50e61293ca1b9964
 --- /dev/null
 +++ b/submodules/TelegramUI/Sources/Chat/ChatControllerRoundVideoMasks.swift
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,139 @@
 +import Foundation
 +import UIKit
 +import SwiftSignalKit
@@ -38961,7 +38998,7 @@ index 0000000000000000000000000000000000000000..1d083e07ec50300f6fc4a7d6017fb552
 +        guard self.videoRecorderValue == nil, self.audioRecorderValue == nil else {
 +            return
 +        }
-+        RoundVideoMaskStore.shared.tryOn(mask)
++        RoundVideoMaskStore.account(self.context.account.peerId.toInt64()).tryOn(mask)
 +        self.openRoundVideoCamera(opensCatalog: false)
 +    }
 +
@@ -39015,9 +39052,7 @@ index 0000000000000000000000000000000000000000..1d083e07ec50300f6fc4a7d6017fb552
 +
 +    /// The gift message lives on this device only: nothing goes to the server or to the recipient.
 +    private func addRoundVideoMaskGift(_ mask: RoundVideoMask, peer: EnginePeer, completion: @escaping () -> Void) {
-+        if peer.id == self.context.account.peerId {
-+            RoundVideoMaskStore.shared.acquire(mask)
-+        }
++        RoundVideoMaskStore.account(peer.id.toInt64()).acquire(mask, giftFrom: self.context.account.peerId.toInt64())
 +        let _ = (self.context.engine.messages.insertLocalActionMessage(peerId: peer.id, action: .giftCode(slug: RoundVideoMaskStore.slug(for: mask), fromGiveaway: false, isUnclaimed: false, boostPeerId: nil, months: 0, currency: nil, amount: nil, cryptoCurrency: nil, cryptoAmount: nil, text: nil, entities: nil))
 +        |> deliverOnMainQueue).startStandalone(completed: completion)
 +    }

@@ -8,7 +8,20 @@ public final class RoundVideoMaskStore {
 
     private static let selectedKey = "roundVideoSelectedMask"
     private static let defaultKey = "roundVideoDefaultMask"
-    private static let ownedKey = "roundVideoOwnedMasks"
+    private static let accountsLock = NSLock()
+    private static var stores: [Int64: RoundVideoMaskStore] = [:]
+
+    public static func account(_ id: Int64) -> RoundVideoMaskStore {
+        accountsLock.lock()
+        defer { accountsLock.unlock() }
+        if let existing = stores[id] { return existing }
+        let store = RoundVideoMaskStore(prefix: "roundEffects.\(id).")
+        stores[id] = store
+        return store
+    }
+
+    private let prefix: String
+    private var receiptsKey: String { self.prefix + "receipts" }
     private static let messagesKey = "roundVideoMaskMessages"
     private static let fileNamePrefix = "round_video_mask_"
     private static let giftSlugPrefix = "round_video_mask:"
@@ -17,7 +30,8 @@ public final class RoundVideoMaskStore {
     private let lock = NSLock()
     private var messageMasks: [String: String]
 
-    private init() {
+    private init(prefix: String = "") {
+        self.prefix = prefix
         self.messageMasks = (self.defaults.dictionary(forKey: Self.messagesKey) as? [String: String]) ?? [:]
     }
 
@@ -26,10 +40,10 @@ public final class RoundVideoMaskStore {
     /// The mask that the camera always opens with, whatever was worn last. Nil: it opens with the last one.
     public var defaultMask: RoundVideoMask? {
         get {
-            return self.defaults.string(forKey: Self.defaultKey).flatMap(RoundVideoMask.init(rawValue:))
+            return self.defaults.string(forKey: self.prefix + Self.defaultKey).flatMap(RoundVideoMask.init(rawValue:))
         }
         set {
-            self.defaults.set(newValue?.rawValue, forKey: Self.defaultKey)
+            self.defaults.set(newValue?.rawValue, forKey: self.prefix + Self.defaultKey)
         }
     }
 
@@ -48,23 +62,37 @@ public final class RoundVideoMaskStore {
     /// The mask worn last.
     public var selectedMask: RoundVideoMask? {
         get {
-            return self.defaults.string(forKey: Self.selectedKey).flatMap(RoundVideoMask.init(rawValue:))
+            return self.defaults.string(forKey: self.prefix + Self.selectedKey).flatMap(RoundVideoMask.init(rawValue:))
         }
         set {
-            self.defaults.set(newValue?.rawValue, forKey: Self.selectedKey)
+            self.defaults.set(newValue?.rawValue, forKey: self.prefix + Self.selectedKey)
         }
     }
 
     /// Free masks are everyone's.
     public func isOwned(_ mask: RoundVideoMask) -> Bool {
-        return !mask.isCollectible || (self.defaults.stringArray(forKey: Self.ownedKey) ?? []).contains(mask.rawValue)
+        return !mask.isCollectible || self.receipt(for: mask) != nil
     }
 
-    public func acquire(_ mask: RoundVideoMask) {
-        guard !self.isOwned(mask) else {
-            return
-        }
-        self.defaults.set((self.defaults.stringArray(forKey: Self.ownedKey) ?? []) + [mask.rawValue], forKey: Self.ownedKey)
+    public func receipt(for mask: RoundVideoMask) -> [String: String]? {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.defaults.dictionary(forKey: self.receiptsKey)?[mask.rawValue] as? [String: String]
+    }
+
+    /// Local prototype only. A gift credits the target profile, never the sender.
+    @discardableResult
+    public func acquire(_ mask: RoundVideoMask, giftFrom sender: Int64? = nil) -> Bool {
+        guard mask.isCollectible else { return false }
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        var records = self.defaults.dictionary(forKey: self.receiptsKey) ?? [:]
+        guard records[mask.rawValue] == nil else { return false }
+        var record = ["kind": sender == nil ? "purchase" : "gift", "price": String(mask.price)]
+        if let sender { record["from"] = String(sender) }
+        records[mask.rawValue] = record
+        self.defaults.set(records, forKey: self.receiptsKey)
+        return true
     }
 
     // MARK: - Messages

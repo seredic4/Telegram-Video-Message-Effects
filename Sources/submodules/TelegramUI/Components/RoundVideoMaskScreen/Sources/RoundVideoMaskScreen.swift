@@ -160,14 +160,14 @@ private final class MaskSheetContent: CombinedComponent {
         private(set) var isBuying = false
 
         /// Stands for the payment: no stars are spent.
-        func buy(_ mask: RoundVideoMask, completion: @escaping () -> Void) {
+        func buy(_ mask: RoundVideoMask, store: RoundVideoMaskStore, completion: @escaping () -> Void) {
             guard !self.isBuying else {
                 return
             }
             self.isBuying = true
             self.updated(transition: .immediate)
             Queue.mainQueue().after(0.8) {
-                RoundVideoMaskStore.shared.acquire(mask)
+                store.acquire(mask)
                 completion()
             }
         }
@@ -195,7 +195,8 @@ private final class MaskSheetContent: CombinedComponent {
             let theme = environment.theme
             let strings = RoundVideoMaskStrings(environment.strings)
             let mask = component.mask
-            let isOwned = RoundVideoMaskStore.shared.isOwned(mask)
+            let store = RoundVideoMaskStore.account(component.context.account.peerId.toInt64())
+            let isOwned = store.isOwned(mask)
             let width = context.availableSize.width
             let sideInset: CGFloat = 16.0
 
@@ -372,7 +373,7 @@ private final class MaskSheetContent: CombinedComponent {
                             component.dismiss(component.mode == .send ? .bought : nil)
                         } else {
                             let controller = environment.controller
-                            state?.buy(mask, completion: {
+                            state?.buy(mask, store: store, completion: {
                                 if !UIAccessibility.isReduceMotionEnabled, let window = controller()?.view.window {
                                     window.addSubview(ConfettiView(frame: window.bounds))
                                 }
